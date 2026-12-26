@@ -34,6 +34,7 @@ package {
         private var keyHolds:Dictionary = new Dictionary();
         private var listenersInstalled:Boolean = false;
         private var initialResizeApplied:Boolean = false;
+        private var controlsUseStageCoordinates:Boolean = true;
 
         public function UR6Bootstrap() {
             if (stage == null) addEventListener(Event.ADDED_TO_STAGE, onAddedToStage);
@@ -107,9 +108,22 @@ package {
             try {
                 var starlingClass:Class = gameDomain.getDefinition("starling.core.Starling") as Class;
                 var starling:Object = starlingClass["current"];
-                if (!starling) return null;
-                return starling["nativeOverlay"] as Sprite;
-            } catch (error:Error) {
+                if (starling) {
+                    var overlay:Sprite = starling["nativeOverlay"] as Sprite;
+                    if (overlay) {
+                        controlsUseStageCoordinates = true;
+                        return overlay;
+                    }
+                }
+            } catch (starlingError:Error) {
+                // The original Flash renderer is the fallback when Stage3D is unavailable.
+            }
+
+            try {
+                var rootClass:Class = gameDomain.getDefinition("Root") as Class;
+                controlsUseStageCoordinates = false;
+                return rootClass["NativeMc"] as Sprite;
+            } catch (rootError:Error) {
                 return null;
             }
         }
@@ -208,8 +222,18 @@ package {
 
         private function layoutControls():void {
             if (!controls || !stage) return;
-            var w:Number = stage.stageWidth;
-            var h:Number = stage.stageHeight;
+            // Controls are authored in the SWF's 600x450 logical coordinate
+            // space. The nativeOverlay needs the same scale as Main's root;
+            // the Flash fallback parent already inherits that scale.
+            var w:Number = 600;
+            var h:Number = 450;
+            if (controlsUseStageCoordinates) {
+                controls.scaleX = stage.stageWidth / w;
+                controls.scaleY = stage.stageHeight / h;
+            } else {
+                controls.scaleX = 1;
+                controls.scaleY = 1;
+            }
             place("leanBack", 18, h - 132);
             place("leanForward", 92, h - 132);
             place("nitro", 55, h - 66);
