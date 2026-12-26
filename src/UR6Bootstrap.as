@@ -295,23 +295,26 @@ package {
         // registration for either one. Forward the real Android Stage resize
         // into the original Main and StarlingRoot methods.
         private function applyGameResize(event:Event):Boolean {
+            var main:Object;
             try {
                 var mainClass:Class = gameDomain.getDefinition("Main") as Class;
-                var main:Object = mainClass["instance"];
+                main = mainClass["instance"];
                 if (!main) return false;
-
-                var starlingClass:Class = gameDomain.getDefinition("starling.core.Starling") as Class;
-                var starling:Object = starlingClass["current"];
-                if (!starling) return false;
-                var gameRoot:Object = starling["root"];
-                if (!gameRoot) return false;
-
                 main["onResize"](event != null ? event : new Event(Event.RESIZE));
-                gameRoot["adjustResize"]();
-                return true;
-            } catch (error:Error) {
+            } catch (mainError:Error) {
                 return false;
             }
+
+            // The Flash fallback has no Starling instance. In Stage3D mode,
+            // StarlingRoot.init also calls adjustResize when its root is created.
+            try {
+                var starlingClass:Class = gameDomain.getDefinition("starling.core.Starling") as Class;
+                var starling:Object = starlingClass["current"];
+                if (starling && starling["root"]) starling["root"]["adjustResize"]();
+            } catch (starlingError:Error) {
+                // Main.onResize still correctly sizes the Flash renderer.
+            }
+            return true;
         }
 
         private function onStageResize(event:Event):void {
