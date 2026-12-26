@@ -61,7 +61,7 @@ jobs:
       - name: Compile AIR shell
         run: |
           mkdir -p build
-          amxmlc -output=build/Main.swf src/Main.as
+          amxmlc -output=build/Main.swf src/UR6Bootstrap.as
 
       - name: Replace incompatible AIR aapt with Android SDK aapt
         run: |
