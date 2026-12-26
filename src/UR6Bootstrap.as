@@ -33,6 +33,7 @@ package {
         private var activeTouches:Dictionary = new Dictionary();
         private var keyHolds:Dictionary = new Dictionary();
         private var listenersInstalled:Boolean = false;
+        private var initialResizeApplied:Boolean = false;
 
         public function UR6Bootstrap() {
             if (stage == null) addEventListener(Event.ADDED_TO_STAGE, onAddedToStage);
@@ -134,6 +135,7 @@ package {
         }
 
         private function syncGameUi(event:TimerEvent = null):void {
+            if (!initialResizeApplied) initialResizeApplied = applyGameResize(null);
             var active:Boolean = isGameplayActive();
             if (active) {
                 var currentOverlay:Sprite = getNativeOverlay();
@@ -265,7 +267,31 @@ package {
             releaseAllKeys();
         }
 
+        // The SWF contains both resize handlers, but ABC inspection found no
+        // registration for either one. Forward the real Android Stage resize
+        // into the original Main and StarlingRoot methods.
+        private function applyGameResize(event:Event):Boolean {
+            try {
+                var mainClass:Class = gameDomain.getDefinition("Main") as Class;
+                var main:Object = mainClass["instance"];
+                if (!main) return false;
+
+                var starlingClass:Class = gameDomain.getDefinition("starling.core.Starling") as Class;
+                var starling:Object = starlingClass["current"];
+                if (!starling) return false;
+                var gameRoot:Object = starling["root"];
+                if (!gameRoot) return false;
+
+                main["onResize"](event != null ? event : new Event(Event.RESIZE));
+                gameRoot["adjustResize"]();
+                return true;
+            } catch (error:Error) {
+                return false;
+            }
+        }
+
         private function onStageResize(event:Event):void {
+            initialResizeApplied = applyGameResize(event);
             layoutControls();
         }
 
