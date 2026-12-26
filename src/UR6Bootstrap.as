@@ -116,15 +116,19 @@ package {
         // The original GameWorld writes desktop key names into its message_txt
         // hint fields. Replace only those key labels; the touch buttons provide
         // the visible Android control labels.
-        private function hideKeyboardHints(parent:DisplayObjectContainer, depth:int):void {
-            if (!parent || depth > 14) return;
+        private function getKeyboardHintTexts():Array {
             var keyNames:Array = ["up", "down", "left", "right", "space", "turbo",
                                   "map", "pause", "stunt1", "stunt2", "stunt3", "stunt4"];
             var hints:Array = [];
             for each (var keyName:String in keyNames) {
                 var hint:String = readGameKeyText(keyName);
-                if (hint.length > 0) hints.push(hint);
+                if (hint.length > 0 && hints.indexOf(hint) < 0) hints.push(hint);
             }
+            return hints;
+        }
+
+        private function hideKeyboardHints(parent:DisplayObjectContainer, depth:int, hints:Array):void {
+            if (!parent || depth > 14) return;
             for (var i:int = 0; i < parent.numChildren; i++) {
                 var child:DisplayObject = parent.getChildAt(i);
                 if (child is TextField) {
@@ -133,7 +137,9 @@ package {
                         field.text = "";
                     }
                 }
-                if (child is DisplayObjectContainer) hideKeyboardHints(child as DisplayObjectContainer, depth + 1);
+                if (child is DisplayObjectContainer) {
+                    hideKeyboardHints(child as DisplayObjectContainer, depth + 1, hints);
+                }
             }
         }
 
@@ -200,7 +206,7 @@ package {
             var active:Boolean = marker != null;
             if (active && marker != lastGameplayMarker) {
                 lastGameplayMarker = marker;
-                hideKeyboardHints(getGameRoot(), 0);
+                hideKeyboardHints(getGameRoot(), 0, getKeyboardHintTexts());
             } else if (!active) {
                 lastGameplayMarker = null;
             }
