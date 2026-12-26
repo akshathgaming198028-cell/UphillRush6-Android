@@ -40,6 +40,11 @@ jobs:
       - name: Check source SWF
         run: test -s assets/game.swf
 
+      - name: Patch original SWF for mobile Stage3D
+        run: |
+          mkdir -p build
+          python3 tools/patch_swf.py assets/game.swf build/game.swf
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -84,7 +89,7 @@ jobs:
             -storetype pkcs12 -keystore build/debug.p12 \
             -storepass android -keypass android \
             build/UphillRush6-arm64-debug.apk app.xml \
-            -C build Main.swf -C assets game.swf
+            -C build Main.swf -C build game.swf
 
       - name: Package ARMv7 APK
         run: |
