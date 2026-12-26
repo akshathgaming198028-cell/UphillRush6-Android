@@ -76,7 +76,7 @@ def patch_swf(source, destination):
 
     # Stage3dChecker.checkStage3DEnable originally skips the actual context
     # test when ExternalInterface is unavailable (as it is in AIR), and then
-    # assumes Stage3D is available. Replace that branch with NOPs and test
+    # assumes Stage3D is available. Replace that branch with a stack-preserving pop/NOP sequence and test
     # stage.stage3Ds[0], the slot Starling's default constructor uses.
     checker_before = bytes.fromhex(
         "12 3f 00 00 5e 97 6e 60 96 6e 66 c0 84 01 24 01 66 bc 84 01"
