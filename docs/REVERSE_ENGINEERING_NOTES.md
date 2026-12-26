@@ -1,0 +1,62 @@
+# Uphill Rush 6 — reverse-engineering notes
+
+## Scope and evidence
+
+This note records findings from parsing the three ABC blocks in the original SWF, including class traits and method bodies. These are bytecode-level facts, not guesses from constant-pool strings. The current APK shell is still a proof build and is not the repaired port.
+
+## Native game systems already present in the SWF
+
+The original game already contains gameplay UI and input systems that should be integrated rather than replaced with permanent Android-shell buttons:
+
+- `ui.screens.GameWorld` has dedicated methods including `initAccelerate`, `initNitro`, `initMiniMapGroup`, `initEvent`, `initGame`, `accelerate`, `readyGame`, `win`, and `lose`.
+- `ui.screens.EditKeyboard` contains keyboard configuration methods such as `initKeyPanel`, `initEvents`, `resetKeyboard`, and `clickSaveBtn`.
+- `ui.screens.ControlInfo` has `initKeyPanle`, `creatCustomKey`, and `onGoGameWorldHandler`.
+- `game.models.M_GameControl` owns `initKeycode`, `initKeyboardEvent`, `keyDownHandler`, `keyUpHandler`, and simulator-key methods.
+- `game.M_GameManager` owns `onKeyDownHander`, `frameHandler`, `enterframe`, `normalStep`, `slowMotionStep`, `start`, `pause`, and the game-control accessor.
+- `game.player.Z_Player` has paired press/release actions: `UP_PLAY/UP_STOP`, `DOWN_PLAY/DOWN_STOP`, `LEFT_PLAY/LEFT_STOP`, `RIGHT_PLAY/RIGHT_STOP`, `SPACE_PLAY/SPACE_STOP`, and `TURBO_PLAY/TURBO_STOP`. It also has `STUNE_KEY_PLAY` and its own `enterframe` update.
+- `game.newRoads.controlTrigger.ControlTriggerInfo` can prohibit individual directional, space, and turbo inputs, so input integration must preserve those game rules.
+
+### Engineering consequence
+
+The previous AIR shell's always-visible MAP/PAUSE/keyboard-style overlay is the wrong architectural layer and should be retired. The next control implementation must feed the existing `M_GameControl` / game-manager input path and use the game's own `GameWorld` UI/state lifecycle. The original game also contains keyboard-editing screens, so remapping should be investigated and reused rather than replaced with labels painted by the shell.
+
+## Verified resize and Stage3D path
+
+The relevant methods were inspected at bytecode level:
+
+1. `Main.gameStart` creates a logical viewport rectangle using `Root.STAGE_WIGHT` and `Root.STAGE_HEIGHT`, constructs Starling with `StarlingRoot`, and sets the Flash stage scale mode to `NO_SCALE`.
+2. `Main.onResize` reads `stage.stageWidth` and `stage.stageHeight`, calculates `scaleW = stageWidth / STAGE_WIGHT` and `scaleH = stageHeight / STAGE_HEIGHT`, then applies those scale factors to the game's root MovieClip.
+3. `StarlingRoot.init` creates `container_stl`, adds it to the Starling display tree, and calls `adjustResize`.
+4. `StarlingRoot.onResize` delegates to `adjustResize`.
+5. `StarlingRoot.adjustResize` calculates a Stage3D `viewPort` rectangle from the logical stage dimensions multiplied by `Main.instance.scaleW/scaleH`, then applies those scale factors to `container_stl.scaleX/scaleY`.
+
+This means the title already has a resize strategy. Simply setting the outer shell to `NO_SCALE`, or adding another independent overlay, does not prove that the resize event reaches both the Flash root and Starling root at the right time. The remaining investigation is to trace exactly where the two resize listeners are registered, whether the loaded SWF receives Android surface-size changes after startup/resume, and whether AIR's reported stage bounds exclude or include system insets. Do not replace the game's scale calculations until that event chain is understood.
+
+## Frame pacing and performance path
+
+- The game defines `GAME_FRAMERATE` in its root settings.
+- `Main` has an `onEnterframeHandler` that runs `Z_Juggler.instance.run()`.
+- `game.M_GameManager` has distinct `frameHandler`, `enterframe`, `normalStep`, and `slowMotionStep` paths.
+- `game.player.Z_Player` also updates on enter-frame.
+
+A 60 FPS setting in the Android shell is not evidence that the game is actually rendering or simulating at 60 FPS. The next performance pass must trace the `GAME_FRAMERATE` value, Stage3D/Starling render loop, game-manager stepping, slow-motion logic, and texture/resource upload path before changing frame caps.
+
+## Offline and embedded data
+
+The SWF embeds multiple named configuration resources, including vehicle, player, sound, parameter, and design data. External service references also exist in the SWF. These must be traced from method call sites before removing or replacing them; string presence alone does not prove a required runtime dependency.
+
+## Current implementation status
+
+- The first APK build compiles and launches to the game menu on the reported device.
+- The current bootstrap overlay is known to be wrong: MAP/PAUSE are visible outside gameplay and the labels do not represent native game controls.
+- The user reports bottom-edge clipping, an unusable menu/game transition, unresolved lag, fixed-feeling frame pacing, and missing visual assets/colors.
+- These issues have not been device-verified as fixed. Do not describe the current APK as a finished or update-ready port.
+
+## Next implementation sequence
+
+1. Trace resize listener registration and runtime stage bounds; fix the Flash root and Starling viewport/backbuffer as one coordinated path.
+2. Remove the always-on shell controls; route Android touch to the existing game input model and use the original in-game controls/UI.
+3. Trace frame-rate settings and render/simulation scheduling; measure frame pacing instead of assuming 60 FPS.
+4. Trace texture/atlas/embedded-resource loading and rendering compatibility, including any missing color/shader path.
+5. Trace nonessential portal/analytics calls and embedded data usage before implementing offline startup.
+6. Build a single integrated candidate and verify it on the target device before calling it update-ready.
