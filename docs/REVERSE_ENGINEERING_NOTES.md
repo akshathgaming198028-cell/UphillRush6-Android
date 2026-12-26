@@ -30,10 +30,13 @@ The relevant methods were inspected at bytecode level:
 4. `StarlingRoot.onResize` delegates to `adjustResize`.
 5. `StarlingRoot.adjustResize` calculates a Stage3D `viewPort` rectangle from the logical stage dimensions multiplied by `Main.instance.scaleW/scaleH`, then applies those scale factors to `container_stl.scaleX/scaleY`.
 
-This means the title already has a resize strategy. Simply setting the outer shell to `NO_SCALE`, or adding another independent overlay, does not prove that the resize event reaches both the Flash root and Starling root at the right time. The remaining investigation is to trace exactly where the two resize listeners are registered, whether the loaded SWF receives Android surface-size changes after startup/resume, and whether AIR's reported stage bounds exclude or include system insets. Do not replace the game's scale calculations until that event chain is understood.
+The important finding is that the SWF contains these handlers but the ABC scan found no call/reference wiring either `Main.onResize` or `StarlingRoot.onResize` into a resize listener. Starling itself listens for native Stage resize and dispatches a Starling ResizeEvent, but the game root's own recalculation handler is not visibly subscribed in the compiled code. This is a strong explanation for why the initial shell's `NO_SCALE` change alone did not fix the clipped bottom.
+
+A runtime repair has now been committed in the AIR bootstrap: after the game and Starling root exist, it calls the original `Main.onResize(Event.RESIZE)` and then `Starling.current.root.adjustResize()`. It repeats that sequence for Android Stage resize events. This reuses the game's own scale calculations instead of inventing a second viewport algorithm. It still needs physical-device validation for the exact Galaxy display bounds and any Android system insets.
 
 ## Frame pacing and performance path
 
+- The root class initializer sets `GAME_FRAMERATE = 30`. Bytecode references show this value is used as a timing divisor for frame-based UI/game delays (for example, one-second and three-second delayed callbacks); it is not by itself proof of a hard 30 FPS render cap.
 - The game defines `GAME_FRAMERATE` in its root settings.
 - `Main` has an `onEnterframeHandler` that runs `Z_Juggler.instance.run()`.
 - `game.M_GameManager` has distinct `frameHandler`, `enterframe`, `normalStep`, and `slowMotionStep` paths.
@@ -48,7 +51,8 @@ The SWF embeds multiple named configuration resources, including vehicle, player
 ## Current implementation status
 
 - The first APK build compiles and launches to the game menu on the reported device.
-- The current bootstrap overlay is known to be wrong: MAP/PAUSE are visible outside gameplay and the labels do not represent native game controls.
+- The first bootstrap overlay was wrong: MAP/PAUSE were visible outside gameplay and the labels used hardcoded keycodes. The current source replaces it with gameplay-state-gated controls attached to Starling's native overlay, reading the saved keycodes from `mData.Cookie.keyboard` and dispatching KEY_DOWN/KEY_UP to the Stage input path.
+- The current source also forwards Android resize events into the original `Main.onResize` and `StarlingRoot.adjustResize` methods because the SWF's handlers were not found registered in the ABC scan.
 - The user reports bottom-edge clipping, an unusable menu/game transition, unresolved lag, fixed-feeling frame pacing, and missing visual assets/colors.
 - These issues have not been device-verified as fixed. Do not describe the current APK as a finished or update-ready port.
 
