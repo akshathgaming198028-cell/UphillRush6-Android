@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Apply the Android runtime patch to the known original Uphill Rush 6 SWF.
+"""Patch the known Uphill Rush 6 SWF in the build workspace only.
 
-The source asset remains untouched. This patch enables the game's existing
-Stage3D capability-detection path; unsupported devices retain the game's
-Flash renderer fallback.
+Enables the game's Stage3D capability path and makes its checker test the
+actual Stage3D slot Starling uses on AIR. The original source SWF is untouched.
 """
 import argparse
 import hashlib
@@ -41,7 +40,6 @@ def tag_start(body):
     nbits = read_bits(5)
     for _ in range(4):
         read_bits(nbits)
-    # RECT, then frame-rate and frame-count fields.
     return ((bit + 7) // 8) + 4
 
 
@@ -50,7 +48,6 @@ def patch_swf(source, destination):
     sha1 = hashlib.sha1(original).hexdigest()
     if sha1 != EXPECTED_SHA1:
         raise ValueError(f"Unexpected source SWF SHA-1: {sha1}")
-
     if original[:3] != b"CWS":
         raise ValueError("Expected a zlib-compressed CWS SWF")
 
@@ -60,19 +57,30 @@ def patch_swf(source, destination):
     if declared_length != len(body) + 8:
         raise ValueError("SWF declared length does not match decompressed body")
 
-    # Root's AUTO_SWITCH_STAGE3D trait is multiname index 364 in this exact
-    # SWF build. Change only its initializer from pushfalse to pushtrue.
-    false_pattern = b"\x5e" + u30(FRAME1_MULTINAME_AUTO_SWITCH) + b"\x27" + b"\x61" + u30(FRAME1_MULTINAME_AUTO_SWITCH)
-    true_pattern = b"\x5e" + u30(FRAME1_MULTINAME_AUTO_SWITCH) + b"\x26" + b"\x61" + u30(FRAME1_MULTINAME_AUTO_SWITCH)
+    # Root.AUTO_SWITCH_STAGE3D: change its exact pushfalse initializer to pushtrue.
+    false_pattern = b"\x5e" + u30(FRAME1_MULTINAME_AUTO_SWITCH) + b"\x27\x61" + u30(FRAME1_MULTINAME_AUTO_SWITCH)
+    true_pattern = b"\x5e" + u30(FRAME1_MULTINAME_AUTO_SWITCH) + b"\x26\x61" + u30(FRAME1_MULTINAME_AUTO_SWITCH)
+
+    # Stage3dChecker.checkStage3DEnable originally skips the actual context
+    # test when ExternalInterface is unavailable (as it is in AIR), and then
+    # assumes Stage3D is available. Replace that branch with NOPs and test
+    # stage.stage3Ds[0], the slot used by Starling's default constructor.
+    checker_before = bytes.fromhex(
+        "12 3f 00 00 5e 97 6e 60 96 6e 66 c0 84 01 24 01 66 bc 84 01"
+    )
+    checker_after = bytes.fromhex(
+        "02 02 02 02 5e 97 6e 60 96 6e 66 c0 84 01 24 00 66 bc 84 01"
+    )
 
     position = tag_start(body)
-    patched = 0
-    names = []
+    auto_switch_patched = 0
+    checker_patched = 0
+    abc_names = []
 
     while position + 2 <= len(body):
         header = struct.unpack_from("<H", body, position)[0]
         position += 2
-        code = header >> 6
+        tag_code = header >> 6
         length = header & 0x3F
         if length == 0x3F:
             length = struct.unpack_from("<I", body, position)[0]
@@ -83,42 +91,57 @@ def patch_swf(source, destination):
         if payload_end > len(body):
             raise ValueError("Malformed SWF tag length")
 
-        if code == 82:  # DoABC
-            name_start = payload_start + 4  # flags precede the null-terminated name
+        if tag_code == 82:  # DoABC
+            name_start = payload_start + 4
             name_end = body.find(0, name_start, payload_end)
             if name_end < 0:
                 raise ValueError("Malformed DoABC tag name")
             name = bytes(body[name_start:name_end]).decode("utf-8", "replace")
-            names.append(name)
+            abc_names.append(name)
+            abc_start = name_end + 1
 
             if name == "frame1":
-                abc_start = name_end + 1
-                false_count = body.count(false_pattern, abc_start, payload_end)
-                true_count = body.count(true_pattern, abc_start, payload_end)
-                if false_count != 1 or true_count != 0:
+                before = body.count(false_pattern, abc_start, payload_end)
+                after = body.count(true_pattern, abc_start, payload_end)
+                if before != 1 or after != 0:
                     raise ValueError(
-                        "Expected exactly one unpatched AUTO_SWITCH_STAGE3D=false initializer; "
-                        f"found false={false_count}, true={true_count}"
+                        f"Expected one AUTO_SWITCH_STAGE3D=false initializer; false={before}, true={after}"
                     )
                 hit = body.find(false_pattern, abc_start, payload_end)
                 body[hit + len(b"\x5e" + u30(FRAME1_MULTINAME_AUTO_SWITCH))] = 0x26
                 if body.count(true_pattern, abc_start, payload_end) != 1:
-                    raise ValueError("Stage3D initializer patch verification failed")
-                patched += 1
+                    raise ValueError("AUTO_SWITCH_STAGE3D patch verification failed")
+                auto_switch_patched += 1
+
+            elif name == "frame3":
+                before = body.count(checker_before, abc_start, payload_end)
+                after = body.count(checker_after, abc_start, payload_end)
+                if before != 1 or after != 0:
+                    raise ValueError(
+                        f"Expected one AIR Stage3D checker patch point; before={before}, after={after}"
+                    )
+                hit = body.find(checker_before, abc_start, payload_end)
+                body[hit:hit + len(checker_before)] = checker_after
+                if body.count(checker_after, abc_start, payload_end) != 1:
+                    raise ValueError("Stage3D checker patch verification failed")
+                checker_patched += 1
 
         position = payload_end
-        if code == 0:
+        if tag_code == 0:
             break
 
-    if patched != 1 or names != ["frame1", "frame2", "frame3"]:
-        raise ValueError(f"Unexpected ABC layout or patch count: names={names}, patched={patched}")
+    if abc_names != ["frame1", "frame2", "frame3"] or auto_switch_patched != 1 or checker_patched != 1:
+        raise ValueError(
+            f"Unexpected SWF ABC layout or patch counts: {abc_names}, "
+            f"auto_switch={auto_switch_patched}, checker={checker_patched}"
+        )
 
     output = b"CWS" + bytes([version]) + struct.pack("<I", declared_length) + zlib.compress(bytes(body), 9)
     pathlib.Path(destination).parent.mkdir(parents=True, exist_ok=True)
     pathlib.Path(destination).write_bytes(output)
     print(
-        "Stage3D auto-detection enabled in the build copy; original asset unchanged. "
-        f"SWF bytes={len(output)}, source SHA-1={sha1}"
+        "Patched build copy: Stage3D capability check now tests the Starling context; "
+        f"original asset unchanged, bytes={len(output)}, SHA-1={sha1}"
     )
 
 
