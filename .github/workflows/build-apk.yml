@@ -63,6 +63,14 @@ jobs:
           mkdir -p build
           amxmlc -output=build/Main.swf src/Main.as
 
+      - name: Replace incompatible AIR aapt with Android SDK aapt
+        run: |
+          set -euo pipefail
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt"
+          cp "$ANDROID_HOME/build-tools/35.0.0/aapt" "$AIR_HOME/lib/android/bin/aapt"
+          chmod +x "$AIR_HOME/lib/android/bin/aapt"
+          "$AIR_HOME/lib/android/bin/aapt" version
+
       - name: Create debug signing certificate
         run: |
           keytool -genkeypair -v -keystore build/debug.p12 -storetype PKCS12 \
