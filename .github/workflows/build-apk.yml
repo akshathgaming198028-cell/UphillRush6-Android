@@ -113,7 +113,7 @@ jobs:
             -storetype pkcs12 -keystore build/debug.p12 \
             -storepass android -keypass android \
             build/UphillRush6-armv7-debug.apk app.xml \
-            -C build Main.swf -C assets game.swf
+            -C build Main.swf -C build game.swf
 
       - uses: actions/upload-artifact@v4
         with:
