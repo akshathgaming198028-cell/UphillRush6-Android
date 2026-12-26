@@ -19,12 +19,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check source SWF
+      - name: Reassemble original SWF from Base64
+        shell: bash
         run: |
-          test -s assets/game.swf || {
-            echo "::error::Missing assets/game.swf. Add the original Uphill Rush 6 SWF there."
+          set -euo pipefail
+          mkdir -p assets
+          if [ -s assets/game.swf.b64 ]; then
+            base64 --decode assets/game.swf.b64 > assets/game.swf
+          elif compgen -G 'assets/game.swf.b64.part-*' > /dev/null; then
+            cat assets/game.swf.b64.part-* | base64 --decode > assets/game.swf
+          else
+            echo "::error::Missing assets/game.swf.b64 or numbered .part-* chunks."
             exit 1
-          }
+          fi
+          test -s assets/game.swf
+          echo "Decoded SWF bytes: $(wc -c < assets/game.swf)"
+
+      - name: Check source SWF
+        run: test -s assets/game.swf
 
       - uses: actions/setup-java@v4
         with:
