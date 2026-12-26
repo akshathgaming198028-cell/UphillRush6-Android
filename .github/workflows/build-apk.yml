@@ -72,15 +72,23 @@ jobs:
 
       - name: Package ARM64 APK
         run: |
-          adt -package -target apk-debug -arch arm64 \
+          adt -package -target apk-debug -arch armv8 \
             -storetype pkcs12 -keystore build/debug.p12 \
             -storepass android -keypass android \
             build/UphillRush6-arm64-debug.apk app.xml \
             -C build Main.swf -C assets game.swf
 
+      - name: Package ARMv7 APK
+        run: |
+          adt -package -target apk-debug -arch armv7 \
+            -storetype pkcs12 -keystore build/debug.p12 \
+            -storepass android -keypass android \
+            build/UphillRush6-armv7-debug.apk app.xml \
+            -C build Main.swf -C assets game.swf
+
       - uses: actions/upload-artifact@v4
         with:
-          name: UphillRush6-arm64-debug
-          path: build/UphillRush6-arm64-debug.apk
+          name: UphillRush6-Android-APKs
+          path: build/UphillRush6-*-debug.apk
           if-no-files-found: error
           retention-days: 14
