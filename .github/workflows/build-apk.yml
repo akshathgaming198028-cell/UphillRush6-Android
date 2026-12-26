@@ -77,12 +77,27 @@ jobs:
           chmod +x "$AIR_HOME/lib/android/bin/aapt"
           "$AIR_HOME/lib/android/bin/aapt" version
 
-      - name: Create debug signing certificate
+      - name: Restore persistent debug signing key
+        uses: actions/cache@v4
+        with:
+          path: build/debug.p12
+          key: uphillrush6-debug-signing-v1
+
+      - name: Create debug signing certificate if needed
         run: |
-          keytool -genkeypair -v -keystore build/debug.p12 -storetype PKCS12 \
-            -alias uphillrush6 -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass android -keypass android \
-            -dname "CN=Uphill Rush 6, OU=Personal, O=Private, L=Unknown, S=Unknown, C=IN"
+          if [ ! -s build/debug.p12 ]; then
+            keytool -genkeypair -v -keystore build/debug.p12 -storetype PKCS12 \
+              -alias uphillrush6 -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass android -keypass android \
+              -dname "CN=Uphill Rush 6, OU=Personal, O=Private, L=Unknown, S=Unknown, C=IN"
+          else
+            echo "Using the persistent cached signing identity."
+          fi
+
+      - name: Increment Android app version
+        run: |
+          sed -i -E "s#<versionNumber>[^<]+</versionNumber>#<versionNumber>0.1.${GITHUB_RUN_NUMBER}</versionNumber>#" app.xml
+          grep versionNumber app.xml
 
       - name: Package ARM64 APK
         run: |
