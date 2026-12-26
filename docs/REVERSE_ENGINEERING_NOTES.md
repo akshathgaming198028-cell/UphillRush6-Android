@@ -26,6 +26,8 @@ The root class initializer sets both `OPEN_STAGE3D_MODE=false` and `AUTO_SWITCH_
 
 The Stage3D checker also had an AIR-specific flaw: when `ExternalInterface.available` was false, it skipped context creation and simply assumed Stage3D was available. The build-time SWF patch now enables the game's auto-detection path and makes the checker request a context on `stage.stage3Ds[0]`, the slot Starling uses, so its existing context-created/error callbacks can select Stage3D or the Flash fallback.
 
+The same build-time patch now enables the SWF's existing `__SKIP_SPIL_SDK__` flag and removes the optional language-package bypass in `SpilSetting.init`. Bytecode inspection confirmed that `GamatarSender.checkService` already returns early when the same skip getter is true. This suppresses the Spil/Gamatar portal SDK startup paths for the standalone build; Google Analytics and any unrelated direct network paths still need separate tracing before claiming the entire game is fully offline.
+
 The relevant methods were inspected at bytecode level:
 
 1. `Main.gameStart` creates a logical viewport rectangle using `Root.STAGE_WIGHT` and `Root.STAGE_HEIGHT`, constructs Starling with `StarlingRoot`, and sets the Flash stage scale mode to `NO_SCALE`.
@@ -57,7 +59,7 @@ The SWF embeds multiple named configuration resources, including vehicle, player
 - The first APK build compiles and launches to the game menu on the reported device.
 - The first bootstrap overlay was wrong: MAP/PAUSE were visible outside gameplay and the labels used hardcoded keycodes. The current source replaces it with gameplay-state-gated controls attached to Starling's native overlay, reading the saved keycodes from `mData.Cookie.keyboard` and dispatching KEY_DOWN/KEY_UP to the Stage input path.
 - The current source also forwards Android resize events into the original `Main.onResize` and `StarlingRoot.adjustResize` methods because the SWF's handlers were not found registered in the ABC scan.
-- The build workflow now creates a patched SWF copy (without altering the repository's original asset) that enables the existing Stage3D capability path and repairs its AIR context test to use Starling's Stage3D slot.
+- The build workflow now creates a patched SWF copy (without altering the repository's original asset) that enables the existing Stage3D capability path, repairs its AIR context test to use Starling's Stage3D slot, and suppresses the Spil/Gamatar portal SDK startup paths.
 - The user reports bottom-edge clipping, an unusable menu/game transition, unresolved lag, fixed-feeling frame pacing, and missing visual assets/colors.
 - These issues have not been device-verified as fixed. Do not describe the current APK as a finished or update-ready port.
 
