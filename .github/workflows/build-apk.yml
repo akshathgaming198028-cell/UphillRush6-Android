@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'src/**'
+      - 'tools/**'
       - 'assets/**'
       - 'app.xml'
       - '.github/workflows/build-apk.yml'
