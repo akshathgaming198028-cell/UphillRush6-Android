@@ -22,6 +22,10 @@ The previous AIR shell's always-visible MAP/PAUSE/keyboard-style overlay is the 
 
 ## Verified resize and Stage3D path
 
+The root class initializer sets both `OPEN_STAGE3D_MODE=false` and `AUTO_SWITCH_STAGE3D=false`. `Main.checkStage3D` only invokes the Stage3D checker when `AUTO_SWITCH_STAGE3D` is true; otherwise it starts the Flash renderer directly. Thus the previous APK was not actually exercising the game's Starling/Stage3D renderer despite those classes being present in the SWF.
+
+The Stage3D checker also had an AIR-specific flaw: when `ExternalInterface.available` was false, it skipped context creation and simply assumed Stage3D was available. The build-time SWF patch now enables the game's auto-detection path and makes the checker request a context on `stage.stage3Ds[0]`, the slot Starling uses, so its existing context-created/error callbacks can select Stage3D or the Flash fallback.
+
 The relevant methods were inspected at bytecode level:
 
 1. `Main.gameStart` creates a logical viewport rectangle using `Root.STAGE_WIGHT` and `Root.STAGE_HEIGHT`, constructs Starling with `StarlingRoot`, and sets the Flash stage scale mode to `NO_SCALE`.
@@ -32,7 +36,7 @@ The relevant methods were inspected at bytecode level:
 
 The important finding is that the SWF contains these handlers but the ABC scan found no call/reference wiring either `Main.onResize` or `StarlingRoot.onResize` into a resize listener. Starling itself listens for native Stage resize and dispatches a Starling ResizeEvent, but the game root's own recalculation handler is not visibly subscribed in the compiled code. This is a strong explanation for why the initial shell's `NO_SCALE` change alone did not fix the clipped bottom.
 
-A runtime repair has now been committed in the AIR bootstrap: after the game and Starling root exist, it calls the original `Main.onResize(Event.RESIZE)` and then `Starling.current.root.adjustResize()`. It repeats that sequence for Android Stage resize events. This reuses the game's own scale calculations instead of inventing a second viewport algorithm. It still needs physical-device validation for the exact Galaxy display bounds and any Android system insets.
+A runtime repair has now been committed in the AIR bootstrap: after the game and Starling root exist, it calls the original `Main.onResize(Event.RESIZE)` and then `Starling.current.root.adjustResize()`. It repeats that sequence for Android Stage resize events. This reuses the game's own scale calculations instead of inventing a second viewport algorithm. The Stage3D overlay is positioned in the original 600×450 logical coordinate space and scaled with the game's stage dimensions. It still needs physical-device validation for the exact Galaxy display bounds and any Android system insets.
 
 ## Frame pacing and performance path
 
@@ -53,6 +57,7 @@ The SWF embeds multiple named configuration resources, including vehicle, player
 - The first APK build compiles and launches to the game menu on the reported device.
 - The first bootstrap overlay was wrong: MAP/PAUSE were visible outside gameplay and the labels used hardcoded keycodes. The current source replaces it with gameplay-state-gated controls attached to Starling's native overlay, reading the saved keycodes from `mData.Cookie.keyboard` and dispatching KEY_DOWN/KEY_UP to the Stage input path.
 - The current source also forwards Android resize events into the original `Main.onResize` and `StarlingRoot.adjustResize` methods because the SWF's handlers were not found registered in the ABC scan.
+- The build workflow now creates a patched SWF copy (without altering the repository's original asset) that enables the existing Stage3D capability path and repairs its AIR context test to use Starling's Stage3D slot.
 - The user reports bottom-edge clipping, an unusable menu/game transition, unresolved lag, fixed-feeling frame pacing, and missing visual assets/colors.
 - These issues have not been device-verified as fixed. Do not describe the current APK as a finished or update-ready port.
 
