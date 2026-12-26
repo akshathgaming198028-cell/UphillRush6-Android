@@ -18,7 +18,7 @@ The original game already contains gameplay UI and input systems that should be 
 
 ### Engineering consequence
 
-The previous AIR shell's always-visible MAP/PAUSE/keyboard-style overlay is the wrong architectural layer and should be retired. The next control implementation must feed the existing `M_GameControl` / game-manager input path and use the game's own `GameWorld` UI/state lifecycle. The original game also contains keyboard-editing screens, so remapping should be investigated and reused rather than replaced with labels painted by the shell.
+The previous AIR shell's always-visible MAP/PAUSE/keyboard-style overlay was the wrong architectural layer and has been replaced. The current touch controls are created only while the original GameWorld display objects are present, attach to Starling's native overlay (or the original Flash root when Stage3D is unavailable), and use the saved `Cookie.keyboard` keycodes. They dispatch press/release keyboard events to the same Stage listeners used by `M_GameControl`, preserving the game's own input rules. The bootstrap also clears only matching `message_txt` keyboard-hint fields in GameWorld, so desktop key labels do not compete with the Android control labels. The original keyboard-editing screens remain intact.
 
 ## Verified resize and Stage3D path
 
