@@ -29,8 +29,11 @@ package {
         }
 
         private function startGame():void {
-            stage.scaleMode = StageScaleMode.NO_SCALE;
-            stage.align = StageAlign.TOP_LEFT;
+            // Fit the complete game viewport to the device instead of keeping the
+            // SWF at its fixed authoring size (which clipped the bottom UI).
+            // SHOW_ALL preserves the game's aspect ratio and adapts on resize.
+            stage.scaleMode = StageScaleMode.SHOW_ALL;
+            stage.align = "";
             stage.frameRate = 60;
 
             gameLoader = new Loader();
