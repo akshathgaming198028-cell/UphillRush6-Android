@@ -114,12 +114,23 @@ package {
         }
 
         private function readGameKey(keyName:String):uint {
-            var cookieClass:Class = gameDomain.getDefinition("mData.Cookie") as Class;
-            var cookie:Object = cookieClass["instance"];
-            var keyboard:Object = cookie["keyboard"];
-            var entry:Object = keyboard[keyName];
-            if (!entry) return 0;
-            return uint(entry["keyCode"]);
+            try {
+                var cookieClass:Class = gameDomain.getDefinition("mData.Cookie") as Class;
+                var cookie:Object = cookieClass["instance"];
+                var keyboard:Object = cookie["keyboard"];
+                var entry:Object = keyboard[keyName];
+                if (!entry) return 0;
+                return uint(entry["keyCode"]);
+            } catch (error:Error) {
+                return 0;
+            }
+        }
+
+        private function keyBindingsReady():Boolean {
+            return readGameKey("up") != 0 && readGameKey("down") != 0 &&
+                   readGameKey("left") != 0 && readGameKey("right") != 0 &&
+                   readGameKey("turbo") != 0 && readGameKey("space") != 0 &&
+                   readGameKey("map") != 0 && readGameKey("pause") != 0;
         }
 
         private function syncGameUi(event:TimerEvent = null):void {
@@ -127,8 +138,8 @@ package {
             if (active) {
                 var currentOverlay:Sprite = getNativeOverlay();
                 if (currentOverlay) {
-                    if (!controls) buildControls(currentOverlay);
-                    else if (controls.parent != currentOverlay) currentOverlay.addChild(controls);
+                    if (!controls && keyBindingsReady()) buildControls(currentOverlay);
+                    else if (controls && controls.parent != currentOverlay) currentOverlay.addChild(controls);
                 }
             }
 
