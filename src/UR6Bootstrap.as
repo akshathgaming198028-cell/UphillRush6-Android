@@ -35,6 +35,7 @@ package {
         private var listenersInstalled:Boolean = false;
         private var initialResizeApplied:Boolean = false;
         private var controlsUseStageCoordinates:Boolean = true;
+        private var lastGameplayMarker:DisplayObject;
 
         public function UR6Bootstrap() {
             if (stage == null) addEventListener(Event.ADDED_TO_STAGE, onAddedToStage);
@@ -79,15 +80,60 @@ package {
 
         // The SWF already has a real GameWorld screen. Its in-game container
         // contains these named timeline objects; they do not exist on the menu.
-        private function isGameplayActive():Boolean {
+        private function getGameRoot():DisplayObjectContainer {
             try {
                 var rootClass:Class = gameDomain.getDefinition("Root") as Class;
-                var gameRoot:DisplayObjectContainer = rootClass["NativeMc"] as DisplayObjectContainer;
-                if (!gameRoot) return false;
-                return findNamed(gameRoot, "accelerate_mc", 0) != null &&
-                       findNamed(gameRoot, "nitroBar_mc", 0) != null;
+                return rootClass["NativeMc"] as DisplayObjectContainer;
             } catch (error:Error) {
-                return false;
+                return null;
+            }
+        }
+
+        private function getGameplayMarker():DisplayObject {
+            var gameRoot:DisplayObjectContainer = getGameRoot();
+            if (!gameRoot) return null;
+            var accelerate:DisplayObject = findNamed(gameRoot, "accelerate_mc", 0);
+            var nitro:DisplayObject = findNamed(gameRoot, "nitroBar_mc", 0);
+            return accelerate && nitro ? accelerate : null;
+        }
+
+        private function isGameplayActive():Boolean {
+            return getGameplayMarker() != null;
+        }
+
+        private function readGameKeyText(keyName:String):String {
+            try {
+                var cookieClass:Class = gameDomain.getDefinition("mData.Cookie") as Class;
+                var cookie:Object = cookieClass["instance"];
+                var keyboard:Object = cookie["keyboard"];
+                var entry:Object = keyboard[keyName];
+                return entry ? String(entry["keyText"]).toUpperCase() : "";
+            } catch (error:Error) {
+                return "";
+            }
+        }
+
+        // The original GameWorld writes desktop key names into its message_txt
+        // hint fields. Replace only those key labels; the touch buttons provide
+        // the visible Android control labels.
+        private function hideKeyboardHints(parent:DisplayObjectContainer, depth:int):void {
+            if (!parent || depth > 14) return;
+            var keyNames:Array = ["up", "down", "left", "right", "space", "turbo",
+                                  "map", "pause", "stunt1", "stunt2", "stunt3", "stunt4"];
+            var hints:Array = [];
+            for each (var keyName:String in keyNames) {
+                var hint:String = readGameKeyText(keyName);
+                if (hint.length > 0) hints.push(hint);
+            }
+            for (var i:int = 0; i < parent.numChildren; i++) {
+                var child:DisplayObject = parent.getChildAt(i);
+                if (child is TextField) {
+                    var field:TextField = child as TextField;
+                    if (field.name == "message_txt" && hints.indexOf(field.text.toUpperCase()) >= 0) {
+                        field.text = "";
+                    }
+                }
+                if (child is DisplayObjectContainer) hideKeyboardHints(child as DisplayObjectContainer, depth + 1);
             }
         }
 
@@ -150,7 +196,14 @@ package {
 
         private function syncGameUi(event:TimerEvent = null):void {
             if (!initialResizeApplied) initialResizeApplied = applyGameResize(null);
-            var active:Boolean = isGameplayActive();
+            var marker:DisplayObject = getGameplayMarker();
+            var active:Boolean = marker != null;
+            if (active && marker != lastGameplayMarker) {
+                lastGameplayMarker = marker;
+                hideKeyboardHints(getGameRoot(), 0);
+            } else if (!active) {
+                lastGameplayMarker = null;
+            }
             if (active) {
                 var currentOverlay:Sprite = getNativeOverlay();
                 if (currentOverlay) {
