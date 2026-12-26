@@ -1,4 +1,6 @@
 package {
+    import flash.display.DisplayObject;
+    import flash.display.DisplayObjectContainer;
     import flash.display.Loader;
     import flash.display.Sprite;
     import flash.display.StageAlign;
@@ -8,23 +10,29 @@ package {
     import flash.events.SecurityErrorEvent;
     import flash.events.TouchEvent;
     import flash.events.KeyboardEvent;
+    import flash.events.TimerEvent;
     import flash.net.URLRequest;
     import flash.system.ApplicationDomain;
     import flash.system.LoaderContext;
-    import flash.ui.Keyboard;
     import flash.ui.Multitouch;
     import flash.ui.MultitouchInputMode;
     import flash.text.TextField;
     import flash.text.TextFormat;
     import flash.text.TextFormatAlign;
     import flash.utils.Dictionary;
+    import flash.utils.Timer;
 
-    // Unique bootstrap class: the original game defines its own Main class.
+    // The original SWF defines Main. Keep the Android entry point unique.
     public final class UR6Bootstrap extends Sprite {
         private var gameLoader:Loader;
+        private var gameDomain:ApplicationDomain;
+        private var poller:Timer;
+        private var nativeOverlay:Sprite;
         private var controls:Sprite;
+        private var buttons:Dictionary = new Dictionary();
         private var activeTouches:Dictionary = new Dictionary();
-        private var overlayBuilt:Boolean = false;
+        private var keyHolds:Dictionary = new Dictionary();
+        private var listenersInstalled:Boolean = false;
 
         public function UR6Bootstrap() {
             if (stage == null) addEventListener(Event.ADDED_TO_STAGE, onAddedToStage);
@@ -37,115 +45,242 @@ package {
         }
 
         private function startGame():void {
-            // Stage3D has an independent backbuffer. SHOW_ALL scales the Flash
-            // display list but can leave Starling's viewport/backbuffer mismatched.
-            // NO_SCALE exposes actual device dimensions to the game's resize path.
+            // Let the original Main + StarlingRoot resize code own the game surface.
             stage.scaleMode = StageScaleMode.NO_SCALE;
             stage.align = StageAlign.TOP_LEFT;
             stage.frameRate = 60;
-            stage.addEventListener(Event.RESIZE, onStageResize);
             Multitouch.inputMode = MultitouchInputMode.TOUCH_POINT;
 
+            gameDomain = new ApplicationDomain(ApplicationDomain.currentDomain);
+            var context:LoaderContext = new LoaderContext(false, gameDomain);
             gameLoader = new Loader();
             gameLoader.contentLoaderInfo.addEventListener(IOErrorEvent.IO_ERROR, onLoadError);
             gameLoader.contentLoaderInfo.addEventListener(SecurityErrorEvent.SECURITY_ERROR, onSecurityError);
-            var gameDomain:ApplicationDomain = new ApplicationDomain(ApplicationDomain.currentDomain);
-            var context:LoaderContext = new LoaderContext(false, gameDomain);
+            gameLoader.contentLoaderInfo.addEventListener(Event.COMPLETE, onGameLoaded);
             gameLoader.load(new URLRequest("game.swf"), context);
             addChild(gameLoader);
-            buildControls();
         }
 
-        private function onStageResize(event:Event):void { layoutControls(); }
+        private function onGameLoaded(event:Event):void {
+            if (!listenersInstalled) {
+                listenersInstalled = true;
+                stage.addEventListener(Event.RESIZE, onStageResize);
+                stage.addEventListener(Event.DEACTIVATE, onDeactivate);
+                stage.addEventListener(TouchEvent.TOUCH_END, onTouchEnd, false, 1000);
+                stage.addEventListener(TouchEvent.TOUCH_OUT, onTouchEnd, false, 1000);
+            }
+            poller = new Timer(150);
+            poller.addEventListener(TimerEvent.TIMER, syncGameUi);
+            poller.start();
+            syncGameUi();
+        }
 
-        private function buildControls():void {
-            if (overlayBuilt) return;
-            overlayBuilt = true;
+        // The SWF already has a real GameWorld screen. Its in-game container
+        // contains these named timeline objects; they do not exist on the menu.
+        private function isGameplayActive():Boolean {
+            try {
+                var rootClass:Class = gameDomain.getDefinition("Root") as Class;
+                var gameRoot:DisplayObjectContainer = rootClass["NativeMc"] as DisplayObjectContainer;
+                if (!gameRoot) return false;
+                return findNamed(gameRoot, "accelerate_mc", 0) != null &&
+                       findNamed(gameRoot, "nitroBar_mc", 0) != null;
+            } catch (error:Error) {
+                return false;
+            }
+        }
+
+        private function findNamed(parent:DisplayObjectContainer, target:String, depth:int):DisplayObject {
+            if (!parent || depth > 14) return null;
+            for (var i:int = 0; i < parent.numChildren; i++) {
+                var child:DisplayObject = parent.getChildAt(i);
+                if (child.name == target) return child;
+                if (child is DisplayObjectContainer) {
+                    var found:DisplayObject = findNamed(child as DisplayObjectContainer, target, depth + 1);
+                    if (found) return found;
+                }
+            }
+            return null;
+        }
+
+        private function getNativeOverlay():Sprite {
+            try {
+                var starlingClass:Class = gameDomain.getDefinition("starling.core.Starling") as Class;
+                var starling:Object = starlingClass["current"];
+                if (!starling) return null;
+                return starling["nativeOverlay"] as Sprite;
+            } catch (error:Error) {
+                return null;
+            }
+        }
+
+        private function readGameKey(keyName:String):uint {
+            var cookieClass:Class = gameDomain.getDefinition("mData.Cookie") as Class;
+            var cookie:Object = cookieClass["instance"];
+            var keyboard:Object = cookie["keyboard"];
+            var entry:Object = keyboard[keyName];
+            if (!entry) return 0;
+            return uint(entry["keyCode"]);
+        }
+
+        private function syncGameUi(event:TimerEvent = null):void {
+            var active:Boolean = isGameplayActive();
+            if (active) {
+                var currentOverlay:Sprite = getNativeOverlay();
+                if (currentOverlay) {
+                    if (!controls) buildControls(currentOverlay);
+                    else if (controls.parent != currentOverlay) currentOverlay.addChild(controls);
+                }
+            }
+
+            if (controls) {
+                controls.visible = active;
+                if (!active) releaseAllKeys();
+                layoutControls();
+            }
+        }
+
+        private function buildControls(targetOverlay:Sprite):void {
+            if (controls) return;
+            nativeOverlay = targetOverlay;
             controls = new Sprite();
             controls.mouseChildren = true;
-            addChild(controls);
+            controls.mouseEnabled = false;
+            nativeOverlay.addChild(controls);
 
-            // Left: lean and nitro. Right: throttle, reverse and stunt.
-            addButton("LEAN −", Keyboard.LEFT, "leanBack");
-            addButton("LEAN +", Keyboard.RIGHT, "leanForward");
-            addButton("NITRO X", 88, "nitro");
-            addButton("GO", Keyboard.UP, "accelerate");
-            addButton("REV", Keyboard.DOWN, "reverse");
-            addButton("JUMP", Keyboard.SPACE, "jump");
-            addButton("MAP M", 77, "map");
-            addButton("PAUSE", Keyboard.ESCAPE, "pause");
+            // Read the user's actual saved key bindings from the game's Cookie.
+            // M_GameControl listens for KEY_DOWN/KEY_UP on this same Stage.
+            addButton("LEAN −", readGameKey("left"), "leanBack");
+            addButton("LEAN +", readGameKey("right"), "leanForward");
+            addButton("NITRO", readGameKey("turbo"), "nitro");
+            addButton("GO", readGameKey("up"), "accelerate");
+            addButton("REV", readGameKey("down"), "reverse");
+            addButton("STUNT", readGameKey("space"), "stunt");
+            addButton("MAP", readGameKey("map"), "map");
+            addButton("PAUSE", readGameKey("pause"), "pause");
             layoutControls();
-            stage.addEventListener(TouchEvent.TOUCH_END, onTouchEnd, false, 1000);
-            stage.addEventListener(TouchEvent.TOUCH_OUT, onTouchEnd, false, 1000);
         }
 
         private function addButton(label:String, keyCode:uint, id:String):void {
+            if (keyCode == 0) return;
             var button:Sprite = new Sprite();
             button.name = id;
             button.buttonMode = true;
             button.mouseEnabled = true;
-            button.graphics.beginFill(0x101820, 0.58);
-            button.graphics.lineStyle(2, 0xFFFFFF, 0.72);
-            button.graphics.drawRoundRect(0, 0, 64, 56, 16, 16);
+            button.graphics.beginFill(0x101820, 0.68);
+            button.graphics.lineStyle(2, 0xFFFFFF, 0.78);
+            button.graphics.drawRoundRect(0, 0, 68, 58, 16, 16);
             button.graphics.endFill();
+
             var tf:TextField = new TextField();
             tf.defaultTextFormat = new TextFormat("_sans", 11, 0xFFFFFF, true, null, null, null, null, TextFormatAlign.CENTER);
-            tf.width = 62; tf.height = 24; tf.x = 1; tf.y = 17;
-            tf.selectable = false; tf.mouseEnabled = false; tf.text = label;
+            tf.width = 66;
+            tf.height = 26;
+            tf.x = 1;
+            tf.y = 17;
+            tf.selectable = false;
+            tf.mouseEnabled = false;
+            tf.text = label;
             button.addChild(tf);
+
             button.addEventListener(TouchEvent.TOUCH_BEGIN, function(e:TouchEvent):void {
                 e.stopImmediatePropagation();
                 if (activeTouches[e.touchPointID] == null) {
                     activeTouches[e.touchPointID] = keyCode;
-                    sendKey(keyCode, true);
+                    pressKey(keyCode);
                 }
             });
             controls.addChild(button);
+            buttons[id] = button;
         }
 
         private function layoutControls():void {
-            if (!controls) return;
+            if (!controls || !stage) return;
             var w:Number = stage.stageWidth;
             var h:Number = stage.stageHeight;
             place("leanBack", 18, h - 132);
-            place("leanForward", 90, h - 132);
-            place("nitro", 54, h - 66);
-            place("accelerate", w - 162, h - 132);
-            place("reverse", w - 90, h - 132);
-            place("jump", w - 90, h - 66);
+            place("leanForward", 92, h - 132);
+            place("nitro", 55, h - 66);
+            place("accelerate", w - 166, h - 132);
+            place("reverse", w - 92, h - 132);
+            place("stunt", w - 92, h - 66);
             place("map", 18, 18);
-            place("pause", w - 82, 18);
+            place("pause", w - 86, 18);
         }
 
         private function place(id:String, x:Number, y:Number):void {
-            for (var i:int = 0; i < controls.numChildren; i++) {
-                var b:Sprite = controls.getChildAt(i) as Sprite;
-                if (b && b.name == id) { b.x = x; b.y = y; return; }
+            var button:Sprite = buttons[id] as Sprite;
+            if (button) {
+                button.x = x;
+                button.y = y;
+            }
+        }
+
+        private function pressKey(code:uint):void {
+            var count:int = int(keyHolds[code]);
+            keyHolds[code] = count + 1;
+            if (count == 0) sendKey(code, true);
+        }
+
+        private function releaseKey(code:uint):void {
+            var count:int = int(keyHolds[code]);
+            if (count <= 1) {
+                delete keyHolds[code];
+                sendKey(code, false);
+            } else {
+                keyHolds[code] = count - 1;
             }
         }
 
         private function onTouchEnd(event:TouchEvent):void {
             var key:Object = activeTouches[event.touchPointID];
             if (key != null) {
-                sendKey(uint(key), false);
+                releaseKey(uint(key));
                 delete activeTouches[event.touchPointID];
             }
         }
 
-        private function sendKey(code:uint, down:Boolean):void {
-            if (!stage) return;
-            stage.dispatchEvent(new KeyboardEvent(down ? KeyboardEvent.KEY_DOWN : KeyboardEvent.KEY_UP,
-                true, false, 0, code));
+        private function releaseAllKeys():void {
+            for (var id:Object in activeTouches) {
+                releaseKey(uint(activeTouches[id]));
+                delete activeTouches[id];
+            }
+            for (var code:Object in keyHolds) {
+                sendKey(uint(code), false);
+                delete keyHolds[code];
+            }
         }
 
-        private function onLoadError(event:IOErrorEvent):void { showError("Could not load game.swf\n" + event.text); }
-        private function onSecurityError(event:SecurityErrorEvent):void { showError("SWF security error\n" + event.text); }
+        private function onDeactivate(event:Event):void {
+            releaseAllKeys();
+        }
+
+        private function onStageResize(event:Event):void {
+            layoutControls();
+        }
+
+        private function sendKey(code:uint, down:Boolean):void {
+            if (!stage || code == 0) return;
+            stage.dispatchEvent(new KeyboardEvent(
+                down ? KeyboardEvent.KEY_DOWN : KeyboardEvent.KEY_UP,
+                true, false, 0, code
+            ));
+        }
+
+        private function onLoadError(event:IOErrorEvent):void {
+            showError("Could not load game.swf\n" + event.text);
+        }
+
+        private function onSecurityError(event:SecurityErrorEvent):void {
+            showError("SWF security error\n" + event.text);
+        }
 
         private function showError(message:String):void {
             var label:TextField = new TextField();
             label.defaultTextFormat = new TextFormat("_sans", 18, 0xFFFFFF);
             label.width = stage.stageWidth > 0 ? stage.stageWidth : 800;
-            label.height = 180; label.text = message; addChild(label);
+            label.height = 180;
+            label.text = message;
+            addChild(label);
         }
     }
 }
