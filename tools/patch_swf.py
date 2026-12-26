@@ -71,7 +71,7 @@ def patch_swf(source, destination):
         "77 76 2a 11 05 00 00 29 60 a4 03 76 12 01 00 00 47"
     )
     spil_bypass_after = bytes.fromhex(
-        "77 76 2a 02 02 02 02 29 60 a4 03 76 12 01 00 00 47"
+        "77 76 2a 29 02 02 02 29 60 a4 03 76 12 01 00 00 47"
     )
 
     # Stage3dChecker.checkStage3DEnable originally skips the actual context
@@ -82,7 +82,7 @@ def patch_swf(source, destination):
         "12 3f 00 00 5e 97 6e 60 96 6e 66 c0 84 01 24 01 66 bc 84 01"
     )
     checker_after = bytes.fromhex(
-        "02 02 02 02 5e 97 6e 60 96 6e 66 c0 84 01 24 00 66 bc 84 01"
+        "29 02 02 02 5e 97 6e 60 96 6e 66 c0 84 01 24 00 66 bc 84 01"
     )
 
     position = tag_start(body)
