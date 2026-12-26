@@ -84,7 +84,6 @@ package {
             button.name = id;
             button.buttonMode = true;
             button.mouseEnabled = true;
-            button.touchEnabled = true;
             button.graphics.beginFill(0x101820, 0.58);
             button.graphics.lineStyle(2, 0xFFFFFF, 0.72);
             button.graphics.drawRoundRect(0, 0, 64, 56, 16, 16);
