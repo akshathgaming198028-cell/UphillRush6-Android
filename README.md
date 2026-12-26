@@ -1,12 +1,20 @@
-# Uphill Rush 6 — Android
+# Uphill Rush 6 — Android reconstruction
 
-Standalone Android port experiment for the original Uphill Rush 6 SWF.
+Personal Android port experiment built around the original ActionScript 3 SWF.
 
-- AIR + Starling/Stage3D compatibility is the first runtime route being tested.
-- Initial proof build targets ARM64 Android.
-- The game source belongs at assets/game.swf.
-- GitHub Actions builds a debug APK and publishes it as a workflow artifact.
+## Project contents
 
-**Status:** project shell created; original game SWF still needs to be placed in the repository at assets/game.swf. The first APK is a compatibility test, not yet an offline-ready release.
+- Original game asset: `assets/game.swf` (preserved unchanged in the repository).
+- AIR Android shell: `src/UR6Bootstrap.as`.
+- Build-time SWF patcher: `tools/patch_swf.py`.
+- Bytecode investigation notes: `docs/TECHNICAL_BASELINE.md` and `docs/REVERSE_ENGINEERING_NOTES.md`.
 
-See docs/TECHNICAL_BASELINE.md for verified SWF facts and remaining gates.
+## Current engineering work
+
+The build copy of the SWF now enables the game's existing Stage3D capability path and repairs its AIR context check. The Android shell forwards resize events into the game's original Flash and Starling resize methods. Gameplay touch controls are created only when the original GameWorld screen is active, attach to Starling's native overlay (or the Flash fallback), use the saved key bindings from the game's Cookie data, and send real press/release keyboard events through the game's input handlers. Desktop key hints are cleared from the in-game hint fields.
+
+The workflow builds ARM64 and ARMv7 debug APKs, increments the Android version for each build, and reuses a persistent Actions-cached signing identity so later builds can install as updates.
+
+## Status
+
+This is still a reconstruction in progress, not a verified release. Successful CI compilation confirms packaging only; it does not prove that the Galaxy M56 runtime has correct visuals, full-screen fit, smooth frame pacing, offline operation, or working touch controls. Those require on-device verification. The original SWF is not overwritten by the build patcher.
